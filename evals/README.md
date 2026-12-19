@@ -77,7 +77,7 @@ API キーは環境変数 `OPENAI_API_KEY` から読みます（無ければ、�
 ```bash
 cd evals/promptfoo
 ../.venv/bin/python load_dataset.py <データセットのパス>/eval_posts.jsonl
-# → datasets/testcases.yaml（258 件）
+# → datasets/testcases.yaml（354 件）
 ```
 
 ---
@@ -143,3 +143,42 @@ npx promptfoo view
 - 評価に使う API キーは開発用のものにする（本番用のキーを使わない）
 - このデータセットに合わせて判定方針を調整しすぎると、未知の投稿での精度が下がる（過学習）。データを開発用と評価用に分ける、別の投稿を足して確かめる、などをする
 - プロンプトは作業ツリーの版を読む（書き換えた改善がそのまま評価される）。commit 済みの版で評価したいときは、`promptfooconfig.yml` の `config` に `prompts_from_head: true` を書く（このリポジトリでは、作業ツリーの `judge_violation.txt` が壊れていることがある。ISS-22）
+
+## PJT04：Amazon Bedrock評価
+
+- 判定モード：`bedrock`
+- 使用モデル：`amazon.nova-lite-v1:0`（Nova Lite）
+- リージョン：`us-east-1`
+- `promptfooconfig.yml` の `workers` は `1` に設定する。
+- AWS認証には講座AWS Access Portalの一時認証情報を使用する。認証情報をGitに登録しない。
+- 評価前に配布データから `datasets/testcases.yaml`（354件）を生成する。
+- 集計時は354件のID照合を行うため、同ファイルが必要となる。
+- Nova Liteの料金計算は実装済み。実際の費用はAPI使用量に基づいて推定する。
+- 講座AWS環境ではBedrockの日次トークン枠が0となる場合がある。`ThrottlingException` が発生した場合は再試行せず、運営の案内に従う。
+- 共有Bedrockの最終課題での利用可否は未確認のため、独自判断で使用しない。
+
+### ベースラインと改善方式の比較評価
+
+AWS側の利用制限が解消した後、`evals/` で実行する。
+
+```bash
+export PROMPTFOO_PYTHON=$PWD/.venv/bin/python
+export PROMPTFOO_DISABLE_TELEMETRY=1
+
+npx --no-install promptfoo eval -c promptfoo/promptfooconfig.yml --no-cache --no-share -o promptfoo/output/baseline.json
+npx --no-install promptfoo eval -c promptfoo/promptfooconfig_guided.yml --no-cache --no-share -o promptfoo/output/guided.json
+
+```
+
+両方式とも同じ354件の評価データと評価指標を使用する。
+評価結果は別ファイルに保存し、上書きを避ける。
+
+集計は次のコマンドで行う。
+
+```bash
+cd promptfoo
+../.venv/bin/python summarize.py output/baseline.json --csv output/baseline_summary.csv
+../.venv/bin/python summarize.py output/guided.json --csv output/guided_summary.csv
+```
+
+評価結果には投稿本文が含まれるため、GitHubへ登録しない。
